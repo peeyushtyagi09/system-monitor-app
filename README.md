@@ -136,7 +136,7 @@ module.exports = mongoose.model('CPUHistory', CPUHistorySchema);
     ```
     # backend/.env
     MONGO_URI=mongodb://127.0.0.1:27017/system-monitor
-    PORT=4000
+    PORT=3000
     ```
 
 4.  **Run the server:**
@@ -144,7 +144,7 @@ module.exports = mongoose.model('CPUHistory', CPUHistorySchema);
     npm start
     ```
 
-The backend server should now be running on the specified port (e.g., `http://localhost:4000`).
+The backend server should now be running on the specified port (e.g., `http://localhost:3000`).
 
 
 # System Monitor - Electron Main Process
@@ -347,7 +347,7 @@ frontend/
 └── vite.config.js
 ```
 
-- **`src/api/api.js`**: This file likely configures an Axios instance, setting the `baseURL` to the backend's address (e.g., `http://localhost:4000`). This allows components to make requests like `api.get('/info')` without repeating the full URL.
+- **`src/api/api.js`**: This file likely configures an Axios instance, setting the `baseURL` to the backend's address (e.g., `http://localhost:3000`). This allows components to make requests like `api.get('/info')` without repeating the full URL.
 - **`src/components/*.jsx`**: Each file here is a major feature view. For example, `CPU.jsx` receives CPU data as props and is responsible for rendering the CPU load chart and temperature gauges.
 - **`src/App.jsx`**: This is the top-level component. It orchestrates the entire application by:
     - Managing the main layout (sidebar and content area).

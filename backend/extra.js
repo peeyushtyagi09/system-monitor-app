@@ -1,43 +1,68 @@
 const { exec } = require("child_process");
+const axios = require("axios");
 
-const getbackgroundProcesses = () => {
-    return new Promise((resolve, reject) => {
-        const psCommand = `
-    $procs = Get-Process | Where-Object { $_.MainWindowHandle -eq 0 -and $_.StartTime -ne $null }; 
-    $result = $procs | ForEach-Object { 
-        if ($_.StartTime -ne $null) {
-            $uptime = (Get-Date) - $_.StartTime; 
-            [PSCustomObject]@{ 
-                Name = $_.Name; 
-                Id = $_.Id; 
-                CPU = $_.CPU; 
-                WS = $_.WS; 
-                Uptime = '{0} hours, {1} minutes, {2} seconds' -f $uptime.Hours, $uptime.Minutes, $uptime.Seconds
-            }
+function startOHMIfNeeded() {
+  exec('tasklist', (err, stdout) => {
+    if (err) {
+      console.error("Error checking tasks:", err);
+      return;
+    }
+    if (!stdout.toLowerCase().includes("openhardwaremonitor.exe")) {
+      // Start OHM minimized
+      exec('"C:\\Path\\To\\OpenHardwareMonitor.exe" /minimize', (err) => {
+        if (err) {
+          console.error("Error starting OHM:", err);
+        } else {
+          console.log("Open Hardware Monitor started");
         }
-    }; 
-    $result | Where-Object { $_ -ne $null } | ConvertTo-Json -Depth 3 -Compress
-`.replace(/\n/g, ' ');
+      });
+    } else {
+      console.log("Open Hardware Monitor already running");
+    }
+  });
+}
 
+async function getCpuTemp() {
+  startOHMIfNeeded(); // Ensure OHM running before fetch
 
-        exec(`powershell -Command "& {${psCommand}}"`, (err, stdout, stderr) => {
-            if (err) return reject(err);
-            if (stderr) return reject(stderr);
+  try {
+    const res = await axios.get("http://localhost:8085/data.json", { timeout: 2000 });
+    const data = res.data;
 
-            try {
-                const apps = stdout.trim() ? JSON.parse(stdout) : []; ;
-                resolve(apps);
-            } catch (e) {
-                reject(e);
-            }
-        });
-    });
-};
+    let cpuTemp = null;
 
-// Example usage with proper error handling
-getbackgroundProcesses()
-    .then(processes => console.log('Background processes:', processes))
-    .catch(err => console.error('Error fetching background processes:', err));
+    function search(node) {
+      if (node && node.Text === "CPU Package" && node.Value) {
+        cpuTemp = node.Value;
+        return;
+      }
+      if (node.Children && Array.isArray(node.Children)) {
+        for (const child of node.Children) {
+          search(child);
+          if (cpuTemp !== null) break;
+        }
+      }
+    }
 
+    if (Array.isArray(data)) {
+      for (const node of data) {
+        search(node);
+        if (cpuTemp !== null) break;
+      }
+    } else {
+      search(data);
+    }
 
-module.exports = { getbackgroundProcesses };
+    if (cpuTemp !== null) {
+      console.log("CPU Temperature:", cpuTemp);
+      return cpuTemp;
+    } else {
+      throw new Error("CPU Package temperature not found");
+    }
+  } catch (err) {
+    console.error("Error fetching CPU temperature:", err.message);
+    return null;
+  }
+}
+
+getCpuTemp();

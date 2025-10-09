@@ -9,32 +9,72 @@ const path = require('path');
 // servicess
 const { getProcesses } = require("../services/ProcessServices")
 const { getbackgroundProcesses } = require("../services/BackgroundProcess")
+function startOHMIfNeeded() {
+  exec('tasklist', (err, stdout) => {
+    if (err) {
+      console.error("Error checking tasks:", err);
+      return;
+    }
+    if (!stdout.toLowerCase().includes("openhardwaremonitor.exe")) {
+      // Start OHM minimized
+      exec('"C:\\Path\\To\\OpenHardwareMonitor.exe" /minimize', (err) => {
+        if (err) {
+          console.error("Error starting OHM:", err);
+        } else {
+          console.log("Open Hardware Monitor started");
+        }
+      });
+    } else {
+      console.log("Open Hardware Monitor already running");
+    }
+  });
+}
+
 async function getCpuTemp() {
+  startOHMIfNeeded(); // Ensure OHM running before fetch
+
   try {
-    const res = await axios.get("http://localhost:8085/data.json");
+    const res = await axios.get("http://localhost:8085/data.json", { timeout: 2000 });
     const data = res.data;
 
-    // Traverse JSON to find CPU temp
     let cpuTemp = null;
-    function searchSensors(node) {
-      if (node.Text && node.Text.includes("CPU Package")) {
+
+    function search(node) {
+      if (node && node.Text === "CPU Package" && node.Value) {
         cpuTemp = node.Value;
+        return;
       }
-      if (node.Children) {
-        node.Children.forEach(searchSensors);
+      if (node.Children && Array.isArray(node.Children)) {
+        for (const child of node.Children) {
+          search(child);
+          if (cpuTemp !== null) break;
+        }
       }
     }
-    searchSensors(data);
 
-    console.log("CPU Temperature:", cpuTemp);
-    return cpuTemp || null; 
-    // console.log(cpuTemp);
+    if (Array.isArray(data)) {
+      for (const node of data) {
+        search(node);
+        if (cpuTemp !== null) break;
+      }
+    } else {
+      search(data);
+    }
+
+    if (cpuTemp !== null) {
+      console.log("CPU Temperature:", cpuTemp);
+      return cpuTemp;
+    } else {
+      throw new Error("CPU Package temperature not found");
+    }
   } catch (err) {
     console.error("Error fetching CPU temperature:", err.message);
     return null;
   }
 }
+
 getCpuTemp();
+
 
 
 // Battery Cycle Count
@@ -188,8 +228,8 @@ const infoController = {
       const backgroundProcesses = await getbackgroundProcesses();
       
 
-      // ✅ Save snapshot to DB
-      const info = await InfoModel.create({
+      // Build snapshot (do not block response on DB)
+      const snapshot = {
         cpu,
         memory,
         disk,
@@ -198,7 +238,21 @@ const infoController = {
         system,
         processes,
         backgroundProcesses,
-      });
+      };
+
+      // Optionally save to DB if connected, otherwise continue
+      let saved = null;
+      try {
+        const mongoose = require("mongoose");
+        if (mongoose.connection.readyState === 1) {
+          saved = await InfoModel.create(snapshot);
+        }
+      } catch (e) {
+        console.warn("DB save failed:", e.message);
+      }
+
+      const info = saved || snapshot;
+
       const warnings = [];
       if (cpu.cpuLoad > 80) warnings.push("⚠️ CPU load is high");
       if (cpu.temperature > 85) warnings.push("🔥 CPU temperature too high");
